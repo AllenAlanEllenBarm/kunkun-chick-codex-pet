@@ -22,7 +22,7 @@ cp -R ./kunkun-chick "$HOME/.codex/pets/"
 
 ## 系统更新/重装后的尺寸修复
 
-Codex 系统更新或重装会替换 `/Applications/Codex.app/Contents/Resources/app.asar`，导致 Kunkun Chick overlay 尺寸补丁丢失。仓库提供了一个手动一次性修复脚本，不会安装后台进程、不会轮询、不会在 Codex 运行时写入安装包或全局状态。
+Codex 系统更新或重装会替换宿主应用的 `Contents/Resources/app.asar`，导致 Kunkun Chick overlay 尺寸补丁丢失。当前桌面版宿主路径是 `/Applications/ChatGPT.app`，旧版路径是 `/Applications/Codex.app`；脚本会按这个顺序自动识别。脚本默认把真实 mascot 宽度限制在 `20–35px`，默认值和最大值都是 `35px`，因此设置页滑块默认位于最右端；它同时更新 CSS fallback、设置 schema、滑块百分比公式和全局 state，并清理旧 bounds 缓存。
 
 先检查当前状态：
 
@@ -30,15 +30,29 @@ Codex 系统更新或重装会替换 `/Applications/Codex.app/Contents/Resources
 ./scripts/repair-codex-overlay.sh --check
 ```
 
-如果报告 `overlay patch status: stock-or-partial` 或 `state patch status: needs-apply`，推荐在 Codex 仍打开时先安排一次性延迟修复：
+推荐安装自动修复触发器：
+
+```bash
+./scripts/repair-codex-overlay.sh --install-agent
+```
+
+它会安装用户级 LaunchAgent：
+
+```bash
+~/Library/LaunchAgents/com.kunkun-chick.codex-overlay-repair.plist
+```
+
+这个 LaunchAgent 不是常驻修复进程。它只在登录、`app.asar` 路径变化、以及低频定时检查时短暂运行；全局 state 漂移会在登录或定时检查时发现，不直接监听这个频繁改写的文件。每次检查解包产生的临时目录无论成功或失败都会删除。如果发现宿主应用正在运行，只会安排一次性延迟修复，等下一次应用完全退出后再写 `app.asar` 和 `~/.codex/.codex-global-state.json`。修复后的 bundle 会把应用原有的 `112px` 默认值、`80px` 最小值和 `224px` 最大值改成 `default=35px`、`min=20px`、`max=35px`。
+
+如果报告 `overlay patch status: stock-or-partial` 或 `state patch status: needs-apply`，推荐在宿主应用仍打开时先安排一次性延迟修复：
 
 ```bash
 ./scripts/repair-codex-overlay.sh --defer-apply
 ```
 
-然后完全退出 Codex。脚本会通过 macOS launchd 提交一个一次性 transient job，默认一直等到下一次 Codex 退出后执行修复，成功后自动重新打开 Codex。它不是常驻服务，不安装 LaunchAgent 文件，不会轮询系统更新。
+然后完全退出 ChatGPT（或旧版 Codex）。脚本会通过 macOS launchd 提交一个一次性 transient job，默认一直等到下一次宿主应用退出后执行修复，成功后自动重新打开应用。
 
-如果 Codex 已经完全退出，也可以直接执行：
+如果宿主应用已经完全退出，也可以直接执行：
 
 ```bash
 ./scripts/repair-codex-overlay.sh --apply
@@ -50,22 +64,33 @@ Codex 系统更新或重装会替换 `/Applications/Codex.app/Contents/Resources
 ~/.codex/kunkun-chick-repair/backups/
 ```
 
-如需回滚到最近一次备份，同样先退出 Codex，然后执行：
+如需回滚到最近一次备份，同样先退出宿主应用，然后执行：
 
 ```bash
 ./scripts/repair-codex-overlay.sh --restore-latest
 ```
 
+如需关闭自动修复触发器：
+
+```bash
+./scripts/repair-codex-overlay.sh --uninstall-agent
+```
+
 可选环境变量：
 
 ```bash
-CODEX_APP=/Applications/Codex.app
+# 可选；留空时先识别 ChatGPT.app，再识别 Codex.app
+CODEX_APP=/Applications/ChatGPT.app
 CODEX_STATE="$HOME/.codex/.codex-global-state.json"
-TARGET_MASCOT_WIDTH=40
+TARGET_MASCOT_WIDTH=35
+MIN_MASCOT_WIDTH=20
 KEEP_BACKUPS=3
 DEFER_TIMEOUT_SECONDS=0
-DEFER_POLL_SECONDS=10
+DEFER_POLL_SECONDS=1
 REOPEN_CODEX_AFTER_REPAIR=1
+AGENT_INTERVAL_SECONDS=900
+AGENT_LOCK="$HOME/.codex/kunkun-chick-repair/agent.lock"
+ASAR_BIN=
 ```
 
 ## 回滚
